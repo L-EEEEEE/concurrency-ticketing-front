@@ -1,6 +1,7 @@
 import { Stage, Layer, Rect } from 'react-konva';
 import { useMemo, useState } from 'react';
 import Konva from 'konva';  // 타입 사용을 위해 import
+import api from './api';    // api 가져오기
 
 // 1. 좌석 배치 설정(상수)
 const SEAT_SIZE = 10;   // 좌석 크기 (픽셀)
@@ -14,21 +15,22 @@ function App() {
     const [position, setPosition] = useState({ x: 50, y: 50 });
 
     // 좌석 데이터
-    const seats = useMemo(() => {
+    const [seats, setSeats] = useState(() => {
         const tempSeats = [];
         for (let row = 0; row < ROWS; row++) {
             for (let col = 0; col < COLS; col++) {
                 tempSeats.push({
                     id: `${row}-${col}`,                    // 고유 ID ex) "0-0", "0-1"
+                    realId: row * COLS + col + 1,
                     x: col * (SEAT_SIZE + SEAT_GAP),        // X좌표 계산
                     y: row * (SEAT_SIZE + SEAT_GAP),        // Y좌표 계산
                     // 20% 확률로 '예약됨(RESERVED)' 상태로 만듦(테스트용)
-                    status: Math.random() < 0.2 ? 'RESERVED' : "AVAILABLE",
+                    status: 'AVAILABLE',
                 });
             }
         }
         return tempSeats;
-    }, []);
+    });
 
     // 휠 이벤트 핸들러(줌 인/아웃 로직)
     const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
@@ -62,10 +64,53 @@ function App() {
         setPosition(newPos);
     };
 
+    const handelSeatClick = async (seatId: string, realId: number, currentStatus: string) => {
+        // 이미 예약된 좌석은 클릭 금지
+        if (currentStatus === 'RESERVED') {
+            alert('이미 예약된 좌석입니다.');
+            return;
+        }
+
+        // 예약확인
+        if (!window.confirm(`${realId}번 좌석을 예매하시겠습니까?`)) {
+            return;
+        }
+
+        try {
+            // 서버로 예약 요청 전송
+            // userId 테스트용 1로 고정
+            await api.post('/reserve', {
+                userId: 1,
+                seatId: realId
+            });
+
+            // 성공 시 프론트엔드 상태 업데이트(색상변경)
+            alert('예약 성공!');
+            setSeats((prev) =>
+                prev.map((s) =>
+                    s.id === seatId ? {...s, status: 'RESERVED'} : s
+                )
+            );
+        } catch (error: any) {
+            // 실패 처리
+            if (error.response && error.response.status === 409) {
+                alert('이미 예약된 좌석입니다.');
+                setSeats((prev) =>
+                    prev.map((s) =>
+                        s.id === seatId ? {...s, status: 'RESERVED'} : s
+                    )
+                );
+            } else {
+                alert('서버 통신 오류가 발생했습니다.');
+                console.error(error);
+            }
+        }
+    };
+
     return (
         <div className="w-screen h-screen bg-gray-900 flex justify-center items-center flex-col overflow-hidden">
             <h1 className="text-white text-3xl font-bold mb-4 z-10">
-                Concert Hall (2,500 Seats)
+                Real-time Ticketing
             </h1>
             <p className="text-gray-400 mb-2 z-10">
                 마우스 휠: 확대/축소 | 드래그 : 이동
@@ -98,6 +143,11 @@ function App() {
                                     : '#9ca3af'
                             }
                             cornerRadius={2}
+                            // 클릭 이벤트
+                            onClick={() => handelSeatClick(seat.id, seat.realId, seat.status)}
+                            // 모바일 터치 대응(Tab)
+                            onTap={() => handelSeatClick(seat.id, seat.realId, seat.status)}
+
                             // 마우스 올렸을 때 커서 변경
                             onMouseEnter={(e) => {
                                 const container = e.target.getStage()?.container();
